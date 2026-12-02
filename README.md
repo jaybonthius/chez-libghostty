@@ -4,7 +4,7 @@ A Chez Scheme library, `(ghostty)`, binding libghostty-vt, the terminal emulator
 
 ## Building and testing
 
-Needs threaded Chez Scheme 10.4.1 and Zig 0.16.x; Ghostty is a git submodule, so clone with `--recursive`. The build needs no network.
+Needs threaded Chez Scheme 10.4.1 or later and Zig 0.16.x; Ghostty is a git submodule, so clone with `--recursive`. The build needs no network.
 
 ```sh
 make SCHEME=/path/to/chez-10.4.1/scheme build
