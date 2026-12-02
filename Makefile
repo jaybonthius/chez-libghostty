@@ -33,7 +33,7 @@ ghostty: build/zig-packages.stamp
 # copies into its cache first lets a clone build without the network.
 # Ghostty's own build takes any patch release of the minor version it names.
 build/zig-packages.stamp: $(ZIG_PACKAGES)
-	@case "$$($(ZIG) version)" in 0.16.*) ;; *) echo "need Zig 0.16.x, found $$($(ZIG) version)" >&2; exit 1;; esac
+	@v=$$($(ZIG) version 2>/dev/null); case "$$v" in 0.16.*) ;; *) echo "need Zig 0.16.x, found $${v:-none}" >&2; exit 1;; esac
 	@mkdir -p build
 	cd $(GHOSTTY_SOURCE) && for p in $(abspath $(ZIG_PACKAGES)); do \
 	  env ZIG_GLOBAL_CACHE_DIR=$(abspath build/zig-global-cache) $(ZIG) fetch $$p > /dev/null || exit 1; done
