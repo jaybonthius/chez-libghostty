@@ -2,9 +2,15 @@
 
 (define (bytes s) (string->utf8 s))
 
+(load-shared-object #f)
+
+;; ps reports the resident size in kilobytes on Linux and on macOS.
 (define (resident-bytes)
-  (call-with-input-file "/proc/self/statm"
-    (lambda (p) (read p) (* 4096 (read p)))))
+  (let* ([ports (process (format "ps -o rss= -p ~a" ((foreign-procedure "getpid" () int))))]
+         [kilobytes (read (car ports))])
+    (close-port (car ports))
+    (close-port (cadr ports))
+    (* 1024 kilobytes)))
 
 ;; Resident memory moves by pages and with the collector's heap, too
 ;; coarsely to see one small object; libghostty-vt allocates with malloc,
@@ -13,14 +19,26 @@
   (struct [arena size_t] [ordblks size_t] [smblks size_t] [hblks size_t] [hblkhd size_t]
           [usmblks size_t] [fsmblks size_t] [uordblks size_t] [fordblks size_t] [keepcost size_t]))
 
-(define mallinfo2-into (foreign-procedure "mallinfo2" () (& mallinfo2)))
+(define-ftype malloc-statistics
+  (struct [blocks-in-use unsigned] [size-in-use size_t] [max-size-in-use size_t]
+          [size-allocated size_t]))
 
 (define (malloc-bytes)
-  (let ([p (make-ftype-pointer mallinfo2 (foreign-alloc (ftype-sizeof mallinfo2)))])
-    (mallinfo2-into p)
-    (let ([n (+ (ftype-ref mallinfo2 (uordblks) p) (ftype-ref mallinfo2 (hblkhd) p))])
-      (foreign-free (ftype-pointer-address p))
-      n)))
+  (cond
+    [(foreign-entry? "mallinfo2")
+     (let ([p (make-ftype-pointer mallinfo2 (foreign-alloc (ftype-sizeof mallinfo2)))])
+       ((foreign-procedure "mallinfo2" () (& mallinfo2)) p)
+       (let ([n (+ (ftype-ref mallinfo2 (uordblks) p) (ftype-ref mallinfo2 (hblkhd) p))])
+         (foreign-free (ftype-pointer-address p))
+         n))]
+    [else
+     ;; A null zone sums every zone.
+     (let ([p (make-ftype-pointer malloc-statistics
+                (foreign-alloc (ftype-sizeof malloc-statistics)))])
+       ((foreign-procedure "malloc_zone_statistics" (uptr (* malloc-statistics)) void) 0 p)
+       (let ([n (ftype-ref malloc-statistics (size-in-use) p)])
+         (foreign-free (ftype-pointer-address p))
+         n))]))
 
 (define (collect-fully)
   (collect (collect-maximum-generation))

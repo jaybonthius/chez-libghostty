@@ -196,9 +196,23 @@
 (define (packed-mismatches ours theirs)
   (filter (lambda (field) (not (equal? (cdr field) (cdr (assq (car field) theirs))))) ours))
 
+;; Chez's machine types name x86-64 a6 and AArch64 arm64, as in ta6le and
+;; tarm64osx.
+(define machine-target
+  (let ([m (symbol->string (machine-type))])
+    (define (names? part)
+      (let ([n (string-length part)])
+        (let loop ([i 0])
+          (and (<= (+ i n) (string-length m))
+               (or (string=? part (substring m i (+ i n))) (loop (+ i 1)))))))
+    (cond
+      [(names? "arm64") "aarch64"]
+      [(names? "a6") "x86_64"]
+      [else m])))
+
 (test "the manifest describes the platform the binding assumes"
   (check-equal? 1 (json-ref manifest "schema"))
-  (check-equal? "x86_64" (json-ref manifest "abi" "target"))
+  (check-equal? machine-target (json-ref manifest "abi" "target"))
   (check-equal? 8 (json-ref manifest "abi" "pointer_size"))
   (check-equal? "little" (json-ref manifest "abi" "endian")))
 
