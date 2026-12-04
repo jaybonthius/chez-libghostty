@@ -1,4 +1,4 @@
-(import (chezscheme) (ghostty) (check))
+(import (chezscheme) (ghostty ffi) (ghostty) (json) (check))
 
 (define (bytes s) (string->utf8 s))
 
@@ -48,12 +48,17 @@
     (key-encoder-set-keypad-key-application! e #f)
     (check-equal? "x" (key e 'press 'x (key-modifiers alt right-alt) "x"))
     (key-encoder-set-alt-esc-prefix! e #t)
-    (for-each
-      (lambda (option)
-        (key-encoder-set-option-as-alt! e option)
-        (check-equal? "\x1b;x" (key e 'press 'x (key-modifiers alt right-alt) "x"))
-        (check-equal? "\x1b;界" (key e 'press 'a (key-modifiers alt) "界")))
-      '(#f #t left right))
+    ;; Ghostty built for macOS leaves Option its own meaning unless the
+    ;; setting makes that side's Option an Alt; elsewhere Alt is Alt.
+    (let ([macos? (equal? "macos" (json-ref (read-json (open-input-string (ghostty-type-json))) "abi" "os"))])
+      (for-each
+        (lambda (option)
+          (key-encoder-set-option-as-alt! e option)
+          (check-equal? (if (or (not macos?) (memq option '(#t right))) "\x1b;x" "x")
+            (key e 'press 'x (key-modifiers alt right-alt) "x"))
+          (check-equal? (if (or (not macos?) (memq option '(#t left))) "\x1b;界" "界")
+            (key e 'press 'a (key-modifiers alt) "界")))
+        '(#f #t left right)))
     (check-raises assertion-violation? (key-encoder-set-option-as-alt! e 'both))
     (check-raises assertion-violation? (key-encoder-set-alt-esc-prefix! e 1))
     (key-encoder-close! e)))
