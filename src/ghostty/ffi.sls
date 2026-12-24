@@ -118,7 +118,11 @@
 
   (include "build/config.ss")
 
-  (define libghostty-vt (load-shared-object libghostty-vt-path))
+  (define libghostty-vt
+    (begin
+      (load-shared-object #f)
+      (unless (foreign-entry? "ghostty_terminal_new")
+        (load-shared-object libghostty-vt-path))))
 
   ;; (GhosttyKey a) is a constant, so a misspelled name fails at expansion;
   ;; GhosttyKey alone is the table, so tests can check every value against

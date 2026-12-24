@@ -39,3 +39,10 @@ jobs:
         timeout-minutes: 45
       - run: make -k test
         timeout-minutes: 15
+      - run: make -k test-static
+        timeout-minutes: 15
+      - if: runner.os == 'macOS'
+        run: |
+          make static STATIC_ZIG_OPTIONS=-Dtarget=aarch64-ios.17.0
+          make static STATIC_ZIG_OPTIONS=-Dtarget=aarch64-ios.17.0-simulator
+        timeout-minutes: 30

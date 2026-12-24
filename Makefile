@@ -1,6 +1,8 @@
 SCHEME ?= scheme
 ZIG ?= zig
 CAP ?=
+CC ?= cc
+TEST_ENV ?=
 OBJ := build/obj
 LIBDIRS := src::$(OBJ)/src:tests/lib::$(OBJ)/tests/lib
 RUN := $(SCHEME) --libdirs $(LIBDIRS) --script tests/run.ss
@@ -20,18 +22,20 @@ ZIG_PACKAGES := $(wildcard vendor/zig-packages/*)
 # stays clean.
 ZIG_OPTIONS := -Demit-lib-vt=true -Doptimize=ReleaseFast -Dcpu=baseline
 
-.PHONY: build ghostty test bench clean $(TESTS:%=run/%)
+.PHONY: build ghostty static test-static test bench clean $(TESTS:%=run/%)
 
 # Phony so that Chez, which tracks what each object was built against,
 # decides what is stale.
 build: ghostty build/config.ss
 	$(CAP) $(SCHEME) -q --script build.ss
 
+ZIG_BUILD = cd $(GHOSTTY_SOURCE) && env ZIG_GLOBAL_CACHE_DIR=$(abspath build/zig-global-cache) \
+  ZIG_LOCAL_CACHE_DIR=$(abspath build/zig-cache) \
+  $(CAP) $(ZIG) build $(ZIG_OPTIONS)
+
 # Zig decides what is stale in libghostty-vt.
 ghostty: build/zig-packages.stamp
-	cd $(GHOSTTY_SOURCE) && env ZIG_GLOBAL_CACHE_DIR=$(abspath build/zig-global-cache) \
-	  ZIG_LOCAL_CACHE_DIR=$(abspath build/zig-cache) \
-	  $(CAP) $(ZIG) build $(ZIG_OPTIONS) --prefix $(abspath $(GHOSTTY_PREFIX))
+	$(ZIG_BUILD) --prefix $(abspath $(GHOSTTY_PREFIX))
 
 # Zig would download these from three hosts at the first build; loading the
 # copies into its cache first lets a clone build without the network.
@@ -52,10 +56,41 @@ build/config.ss:
 test: $(TESTS:%=run/%)
 
 $(TESTS:%=run/%): run/%: build
-	@$(CAP) $(RUN) ./$(OBJ)/$(*:.sps=.so)
+	@$(CAP) env $(TEST_ENV) $(RUN) ./$(OBJ)/$(*:.sps=.so)
 
 bench: build
 	$(CAP) $(RUN) ./$(OBJ)/bench/bench.so
+
+# libghostty-vt's C for a program that links it. STATIC_ZIG_OPTIONS names
+# another system, such as -Dtarget=aarch64-ios.17.0.
+STATIC := build/static
+STATIC_LIBRARY := $(STATIC)/libghostty-vt.a
+STATIC_ZIG_OPTIONS :=
+
+static: build/zig-packages.stamp
+	@rm -rf $(STATIC)
+	$(ZIG_BUILD) $(STATIC_ZIG_OPTIONS) --prefix $(abspath $(STATIC))/zig
+	cp $(STATIC)/zig/lib/libghostty-vt.a $(STATIC_LIBRARY)
+
+# A Chez with the archive inside, from the kernel that make install puts
+# beside Chez's boot files. The linker drops an archive's unused members and
+# hides a program's names from dlsym unless told otherwise.
+SCHEME_FOLDER = $(dir $(shell command -v $(SCHEME)))
+CHEZ_FOLDER = $(patsubst %/,%,$(dir $(firstword $(wildcard $(SCHEME_FOLDER)main.o $(SCHEME_FOLDER)../lib/csv*/*/main.o))))
+ifeq ($(shell uname -s),Darwin)
+LINK_WHOLE = -Wl,-force_load,$(1) -liconv -lncurses -lm
+else
+LINK_WHOLE = -rdynamic -Wl,--whole-archive $(1) -Wl,--no-whole-archive -ltinfo -lm -pthread
+endif
+
+$(STATIC)/scheme: static
+	$(CC) -o $@ $(CHEZ_FOLDER)/main.o $(CHEZ_FOLDER)/libkernel.a $(CHEZ_FOLDER)/liblz4.a $(CHEZ_FOLDER)/libz.a \
+	  $(call LINK_WHOLE,$(STATIC_LIBRARY))
+	ln -sf $(CHEZ_FOLDER)/petite.boot $(CHEZ_FOLDER)/scheme.boot $(STATIC)
+
+test-static: build $(STATIC)/scheme
+	@$(MAKE) --no-print-directory test SCHEME='$(CURDIR)/$(STATIC)/scheme' \
+	  TEST_ENV=CHEZ_LIBGHOSTTY_LINKED=required
 
 clean:
 	rm -rf build

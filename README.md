@@ -13,6 +13,8 @@ make SCHEME=/path/to/chez-10.4.1/scheme bench
 make clean
 ```
 
+`make static` builds `build/static/libghostty-vt.a`, for a program that links libghostty-vt; `STATIC_ZIG_OPTIONS` names another system, such as `-Dtarget=aarch64-ios.17.0` or `-Dtarget=aarch64-ios.17.0-simulator`. The program must keep its names where `dlsym` finds them: `-rdynamic` and `--whole-archive` on Linux, `-force_load` on macOS, and no `strip` that removes them. The library uses the program's own wherever it has them. `make test-static` links such a Chez and runs the tests on it.
+
 ## Upstream
 
 `vendor/ghostty` is Ghostty at `b58ef1d678be2747c830bc1b1e6c0a086afecf9a`, unmodified.
