@@ -62,10 +62,7 @@ bench: build
 	$(CAP) $(RUN) ./$(OBJ)/bench/bench.so
 
 # libghostty-vt's C for a program that links it. STATIC_ZIG_OPTIONS names
-# another system, such as -Dtarget=aarch64-ios.17.0. Zig's archive for Apple's
-# systems defines memset and the stack protector's names, hidden ones that
-# still bind every use in a program linked with it, whose guard would then be
-# a constant; made local, they leave the program libSystem's.
+# another system, such as -Dtarget=aarch64-ios.17.0.
 STATIC := build/static
 STATIC_LIBRARY := $(STATIC)/libghostty-vt.a
 STATIC_ZIG_OPTIONS :=
@@ -75,12 +72,8 @@ static: build/zig-packages.stamp
 	$(ZIG_BUILD) $(STATIC_ZIG_OPTIONS) --prefix $(abspath $(STATIC))/zig
 	cp $(STATIC)/zig/lib/libghostty-vt.a $(STATIC_LIBRARY)
 ifeq ($(shell uname -s),Darwin)
-	cd $(STATIC) && printf '%s\n' ___stack_chk_fail ___stack_chk_guard _memset > localize.txt && \
-	for o in libghostty-vt-static_zcu.o compiler_rt.o; do \
-	  ar x libghostty-vt.a $$o && chmod 644 $$o && \
-	  nm -g $$o | awk '$$2 ~ /^[A-TV-Z]$$/ {print $$3}' | LC_ALL=C sort -u | LC_ALL=C comm -23 - localize.txt > keep.txt && \
-	  nmedit -s keep.txt $$o && ar r libghostty-vt.a $$o && rm $$o || exit 1; done && \
-	ranlib libghostty-vt.a && rm localize.txt keep.txt
+	sh leave-system-names.sh $(abspath $(STATIC_LIBRARY)) \
+	  $(if $(findstring simulator,$(STATIC_ZIG_OPTIONS)),iphonesimulator,$(if $(findstring ios,$(STATIC_ZIG_OPTIONS)),iphoneos,macosx))
 endif
 
 # A Chez with the archive inside, from the kernel that make install puts
